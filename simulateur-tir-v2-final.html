@@ -1,0 +1,709 @@
+﻿<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Simulateur de Tir</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+
+        body {
+            font-family: Arial, sans-serif;
+            overflow: hidden;
+            touch-action: none;
+            background: #1a1a1a;
+        }
+
+        #gameCanvas {
+            display: block;
+            background: linear-gradient(to bottom, #87CEEB 0%, #E0F6FF 50%, #90EE90 100%);
+            touch-action: none;
+            transition: transform 0.05s ease-out;
+        }
+
+        #ui {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            color: white;
+            font-size: 18px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.8);
+            z-index: 10;
+            pointer-events: none;
+        }
+
+        #score {
+            background: rgba(0,0,0,0.7);
+            padding: 10px 15px;
+            border-radius: 8px;
+            margin-bottom: 5px;
+        }
+
+        #ammo {
+            background: rgba(0,0,0,0.7);
+            padding: 10px 15px;
+            border-radius: 8px;
+        }
+
+        #fireButton {
+            position: absolute;
+            bottom: 50px;
+            right: 50px;
+            width: 120px;
+            height: 120px;
+            border-radius: 50%;
+            background: radial-gradient(circle at 30% 30%, #ff4444, #cc0000);
+            border: 4px solid #ffffff;
+            box-shadow: 0 6px 20px rgba(0,0,0,0.4), inset 0 -3px 8px rgba(0,0,0,0.3);
+            color: white;
+            font-size: 24px;
+            font-weight: bold;
+            cursor: pointer;
+            z-index: 100;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: transform 0.1s;
+        }
+
+        #fireButton:active {
+            transform: scale(0.95);
+            box-shadow: 0 3px 10px rgba(0,0,0,0.4), inset 0 -2px 6px rgba(0,0,0,0.4);
+        }
+
+        #joystick {
+            position: absolute;
+            bottom: 50px;
+            left: 50px;
+            width: 150px;
+            height: 150px;
+            z-index: 100;
+        }
+
+        #joystickBase {
+            width: 100%;
+            height: 100%;
+            border-radius: 50%;
+            background: radial-gradient(circle at 30% 30%, rgba(255,255,255,0.3), rgba(100,100,100,0.6));
+            border: 3px solid rgba(255,255,255,0.5);
+            position: absolute;
+        }
+
+        #joystickStick {
+            width: 60px;
+            height: 60px;
+            border-radius: 50%;
+            background: radial-gradient(circle at 30% 30%, #ffffff, #aaaaaa);
+            border: 3px solid #ffffff;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            box-shadow: 0 4px 10px rgba(0,0,0,0.4);
+        }
+
+        #reloadButton {
+            position: absolute;
+            bottom: 190px;
+            right: 60px;
+            padding: 12px 24px;
+            background: rgba(255,255,255,0.9);
+            border: 2px solid #333;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: bold;
+            color: #333;
+            cursor: pointer;
+            z-index: 100;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+        }
+
+        #reloadButton:active {
+            transform: scale(0.95);
+        }
+
+        #aimButton {
+            position: absolute;
+            bottom: 240px;
+            right: 60px;
+            padding: 12px 24px;
+            background: rgba(100,150,255,0.9);
+            border: 2px solid #333;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: bold;
+            color: white;
+            cursor: pointer;
+            z-index: 100;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+            transition: background 0.3s;
+        }
+
+        #aimButton:active {
+            transform: scale(0.95);
+        }
+        
+        #aimButton.active {
+            background: rgba(50,200,50,0.9);
+        }
+    </style>
+    <script src="glock17-image.js"></script>
+</head>
+<body>
+    <canvas id="gameCanvas"></canvas>
+    
+    <div id="ui">
+        <div id="score">Score: <span id="scoreValue">0</span></div>
+        <div id="ammo">Munitions: <span id="ammoValue">17</span>/17</div>
+    </div>
+
+    <div id="joystick">
+        <div id="joystickBase"></div>
+        <div id="joystickStick"></div>
+    </div>
+
+    <button id="fireButton">FEU</button>
+    <button id="reloadButton">RECHARGER</button>
+    <button id="aimButton">VISER</button>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            initGame();
+        });
+
+        function initGame() {
+            const canvas = document.getElementById('gameCanvas');
+            const ctx = canvas.getContext('2d');
+            
+            // Taille du canvas
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+
+        // Variables du jeu
+        let score = 0;
+        let ammo = 17;
+        const maxAmmo = 17;
+        
+        // Modes de visÃ©e
+        let aimMode = 'normal'; // 'normal' ou 'aimed'
+        let zoomTransition = 0; // 0 = normal, 1 = visÃ©e
+        let targetZoom = 0;
+        
+        // Position de la camÃ©ra (ce qui bouge)
+        let cameraX = 0;
+        let cameraY = 0;
+        
+        // Position fixe de la mire au centre de l'Ã©cran
+        let sightX = canvas.width / 2;
+        let sightY = canvas.height / 2;
+        
+        // Mouvement de respiration (plus lent et ample)
+        let breathTime = 0;
+        let breathIntensity = 12; // TrÃ¨s augmentÃ©
+        let breathSpeed = 0.02; // Plus lent pour Ãªtre rÃ©aliste
+        let breathOffsetX = 0;
+        let breathOffsetY = 0;
+        
+        // Micro-tremblements des mains (rapide et subtil)
+        let trembleTime = 0;
+        let trembleIntensity = 3; // Tremblements constants
+        let trembleSpeed = 0.25; // Rapide
+        let trembleOffsetX = 0;
+        let trembleOffsetY = 0;
+        
+        // Charger l'image de l'arme
+        const gunImage = new Image();
+        // Utiliser le chemin relatif depuis outputs
+        gunImage.src = GLOCK17_IMAGE;
+        let gunLoaded = false;
+        gunImage.onload = function() {
+            gunLoaded = true;
+            console.log('Image chargÃ©e avec succÃ¨s');
+        };
+        gunImage.onerror = function() {
+            console.error('Erreur de chargement de l\'image, utilisation du placeholder');
+            // Forcer l'utilisation du placeholder
+            gunLoaded = false;
+        };
+
+        // Cible (position de base)
+        const targetBaseX = canvas.width / 2;
+        const targetBaseY = canvas.height * 0.3;
+        const target = {
+            radius: 80,
+            rings: [
+                { radius: 80, color: '#ffffff', points: 1 },
+                { radius: 64, color: '#000000', points: 2 },
+                { radius: 48, color: '#4169E1', points: 4 },
+                { radius: 32, color: '#ff0000', points: 7 },
+                { radius: 16, color: '#ffff00', points: 10 }
+            ]
+        };
+
+        // Impacts de balles
+        let bulletHoles = [];
+
+        // Joystick
+        const joystick = document.getElementById('joystick');
+        const joystickStick = document.getElementById('joystickStick');
+        let joystickActive = false;
+        let joystickStartX = 0;
+        let joystickStartY = 0;
+
+        // Dessiner la cible
+        function drawTarget() {
+            // Position de la cible avec le dÃ©calage de la camÃ©ra, respiration et tremblements
+            const totalOffsetX = breathOffsetX + trembleOffsetX;
+            const totalOffsetY = breathOffsetY + trembleOffsetY;
+            const targetX = targetBaseX - cameraX - totalOffsetX;
+            const targetY = targetBaseY - cameraY - totalOffsetY;
+            
+            for (let i = 0; i < target.rings.length; i++) {
+                ctx.beginPath();
+                ctx.arc(targetX, targetY, target.rings[i].radius, 0, Math.PI * 2);
+                ctx.fillStyle = target.rings[i].color;
+                ctx.fill();
+                ctx.strokeStyle = '#333';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+            }
+        }
+
+        // Dessiner les impacts de balles
+        function drawBulletHoles() {
+            const totalOffsetX = breathOffsetX + trembleOffsetX;
+            const totalOffsetY = breathOffsetY + trembleOffsetY;
+            
+            bulletHoles.forEach(hole => {
+                const holeX = hole.x - cameraX - totalOffsetX;
+                const holeY = hole.y - cameraY - totalOffsetY;
+                
+                ctx.beginPath();
+                ctx.arc(holeX, holeY, 4, 0, Math.PI * 2);
+                ctx.fillStyle = '#000000';
+                ctx.fill();
+                ctx.strokeStyle = '#666';
+                ctx.lineWidth = 1;
+                ctx.stroke();
+            });
+        }
+
+        // Dessiner l'arme avec l'image rÃ©elle
+        function drawGun() {
+            if (aimMode === 'aimed') {
+                // En mode visÃ©e prÃ©cise, dessiner la mire agrandie et centrÃ©e
+                drawAimedSight();
+            } else {
+                // En mode normal, dessiner l'arme en bas avec rÃ©ticule
+                if (gunLoaded) {
+                    const gunWidth = 200;
+                    const gunHeight = gunImage.height * (gunWidth / gunImage.width);
+                    const gunX = sightX - gunWidth / 2;
+                    const gunY = canvas.height - gunHeight + 50;
+                    ctx.drawImage(gunImage, gunX, gunY, gunWidth, gunHeight);
+                } else {
+                    drawPlaceholderSight();
+                }
+                // Ajouter le rÃ©ticule en mode normal
+                drawReticle();
+            }
+        }
+        
+        // Dessiner le rÃ©ticule pour le mode normal
+        function drawReticle() {
+            const x = sightX;
+            const y = sightY;
+            const size = 20;
+            
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+            ctx.lineWidth = 2;
+            
+            // Croix centrale
+            ctx.beginPath();
+            ctx.moveTo(x - size, y);
+            ctx.lineTo(x - 5, y);
+            ctx.moveTo(x + 5, y);
+            ctx.lineTo(x + size, y);
+            ctx.moveTo(x, y - size);
+            ctx.lineTo(x, y - 5);
+            ctx.moveTo(x, y + 5);
+            ctx.lineTo(x, y + size);
+            ctx.stroke();
+            
+            // Cercle central
+            ctx.beginPath();
+            ctx.arc(x, y, 3, 0, Math.PI * 2);
+            ctx.stroke();
+            
+            // Ombre pour la visibilitÃ©
+            ctx.strokeStyle = 'rgba(0, 0, 0, 0.5)';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(x - size, y);
+            ctx.lineTo(x - 5, y);
+            ctx.moveTo(x + 5, y);
+            ctx.lineTo(x + size, y);
+            ctx.moveTo(x, y - size);
+            ctx.lineTo(x, y - 5);
+            ctx.moveTo(x, y + 5);
+            ctx.lineTo(x, y + size);
+            ctx.stroke();
+        }
+        
+        // Dessiner la mire en mode visÃ©e prÃ©cise (agrandie et alignÃ©e)
+        function drawAimedSight() {
+            const x = sightX;
+            const y = sightY;
+            
+            // Assombrir l'Ã©cran autour
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            if (gunLoaded) {
+                // Utiliser l'image rÃ©elle agrandie x3
+                const gunWidth = 600; // 3x plus grande
+                const gunHeight = gunImage.height * (gunWidth / gunImage.width);
+                
+                // Centrer l'image sur l'Ã©cran
+                const gunX = x - gunWidth / 2;
+                const gunY = y - gunHeight / 2;
+                
+                ctx.drawImage(gunImage, gunX, gunY, gunWidth, gunHeight);
+                
+                // Texte d'indication
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+                ctx.font = 'bold 16px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText('VISÃ‰E PRÃ‰CISE - Alignez les 3 points verts', x, canvas.height - 30);
+            } else {
+                // Fallback si l'image n'est pas chargÃ©e
+                drawAimedSightFallback(x, y);
+            }
+        }
+        
+        // Fallback pour la visÃ©e si l'image ne charge pas
+        function drawAimedSightFallback(x, y) {
+            // Guidon avant (plus grand)
+            ctx.fillStyle = '#1a1a1a';
+            ctx.strokeStyle = '#000000';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.rect(x - 8, y - 40, 16, 80);
+            ctx.fill();
+            ctx.stroke();
+
+            // Point tritium vert (plus grand)
+            const gradient = ctx.createRadialGradient(x, y, 0, x, y, 12);
+            gradient.addColorStop(0, '#00ff00');
+            gradient.addColorStop(0.5, '#00cc00');
+            gradient.addColorStop(1, 'rgba(0, 255, 0, 0.3)');
+            ctx.fillStyle = gradient;
+            ctx.beginPath();
+            ctx.arc(x, y, 10, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#004400';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            // Hausse arriÃ¨re gauche (plus grande et plus Ã©cartÃ©e)
+            ctx.fillStyle = '#1a1a1a';
+            ctx.strokeStyle = '#000000';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.rect(x - 90, y - 24, 36, 48);
+            ctx.fill();
+            ctx.stroke();
+
+            // Hausse arriÃ¨re droite
+            ctx.beginPath();
+            ctx.rect(x + 54, y - 24, 36, 48);
+            ctx.fill();
+            ctx.stroke();
+
+            // Points tritium sur la hausse (plus grands)
+            const gradientLeft = ctx.createRadialGradient(x - 72, y, 0, x - 72, y, 8);
+            gradientLeft.addColorStop(0, '#00ff00');
+            gradientLeft.addColorStop(0.5, '#00cc00');
+            gradientLeft.addColorStop(1, 'rgba(0, 255, 0, 0.3)');
+            ctx.fillStyle = gradientLeft;
+            ctx.beginPath();
+            ctx.arc(x - 72, y, 7, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#004400';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            const gradientRight = ctx.createRadialGradient(x + 72, y, 0, x + 72, y, 8);
+            gradientRight.addColorStop(0, '#00ff00');
+            gradientRight.addColorStop(0.5, '#00cc00');
+            gradientRight.addColorStop(1, 'rgba(0, 255, 0, 0.3)');
+            ctx.fillStyle = gradientRight;
+            ctx.beginPath();
+            ctx.arc(x + 72, y, 7, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#004400';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            
+            // Texte d'indication
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+            ctx.font = '14px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText('VISÃ‰E PRÃ‰CISE - Alignez les 3 points', x, y + 80);
+        }
+        
+        // Dessiner une mire placeholder si l'image ne charge pas
+        function drawPlaceholderSight() {
+            const currentSightX = sightX;
+            const currentSightY = sightY;
+            
+            // Guidon avant
+            ctx.fillStyle = '#1a1a1a';
+            ctx.strokeStyle = '#000000';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.rect(currentSightX - 4, currentSightY - 20, 8, 40);
+            ctx.fill();
+            ctx.stroke();
+
+            // Point tritium vert
+            const gradient = ctx.createRadialGradient(currentSightX, currentSightY, 0, currentSightX, currentSightY, 6);
+            gradient.addColorStop(0, '#00ff00');
+            gradient.addColorStop(0.5, '#00cc00');
+            gradient.addColorStop(1, 'rgba(0, 255, 0, 0.3)');
+            ctx.fillStyle = gradient;
+            ctx.beginPath();
+            ctx.arc(currentSightX, currentSightY, 5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#004400';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+
+            // Hausse arriÃ¨re gauche
+            ctx.fillStyle = '#1a1a1a';
+            ctx.strokeStyle = '#000000';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.rect(currentSightX - 45, currentSightY - 12, 18, 24);
+            ctx.fill();
+            ctx.stroke();
+
+            // Hausse arriÃ¨re droite
+            ctx.beginPath();
+            ctx.rect(currentSightX + 27, currentSightY - 12, 18, 24);
+            ctx.fill();
+            ctx.stroke();
+
+            // Points tritium sur la hausse
+            const gradientLeft = ctx.createRadialGradient(currentSightX - 36, currentSightY, 0, currentSightX - 36, currentSightY, 4);
+            gradientLeft.addColorStop(0, '#00ff00');
+            gradientLeft.addColorStop(0.5, '#00cc00');
+            gradientLeft.addColorStop(1, 'rgba(0, 255, 0, 0.3)');
+            ctx.fillStyle = gradientLeft;
+            ctx.beginPath();
+            ctx.arc(currentSightX - 36, currentSightY, 3.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#004400';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+
+            const gradientRight = ctx.createRadialGradient(currentSightX + 36, currentSightY, 0, currentSightX + 36, currentSightY, 4);
+            gradientRight.addColorStop(0, '#00ff00');
+            gradientRight.addColorStop(0.5, '#00cc00');
+            gradientRight.addColorStop(1, 'rgba(0, 255, 0, 0.3)');
+            ctx.fillStyle = gradientRight;
+            ctx.beginPath();
+            ctx.arc(currentSightX + 36, currentSightY, 3.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#004400';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+        }
+
+        // Calculer les points selon la distance du centre
+        function calculatePoints(x, y) {
+            // Position rÃ©elle de la cible dans le monde
+            const targetX = targetBaseX;
+            const targetY = targetBaseY;
+            
+            const dx = x - targetX;
+            const dy = y - targetY;
+            const distance = Math.sqrt(dx * dx + dy * dy);
+
+            for (let i = target.rings.length - 1; i >= 0; i--) {
+                if (distance <= target.rings[i].radius) {
+                    return target.rings[i].points;
+                }
+            }
+            return 0;
+        }
+
+        // Tirer
+        function shoot() {
+            if (ammo <= 0) {
+                return;
+            }
+
+            ammo--;
+            document.getElementById('ammoValue').textContent = ammo;
+            
+            // Convertir la position de la mire en coordonnÃ©es monde avec instabilitÃ©
+            const totalOffsetX = breathOffsetX + trembleOffsetX;
+            const totalOffsetY = breathOffsetY + trembleOffsetY;
+            const worldX = sightX + cameraX + totalOffsetX;
+            const worldY = sightY + cameraY + totalOffsetY;
+
+            // Ajouter un impact de balle
+            bulletHoles.push({ x: worldX, y: worldY });
+
+            // Calculer les points
+            const points = calculatePoints(worldX, worldY);
+            if (points > 0) {
+                score += points;
+                document.getElementById('scoreValue').textContent = score;
+            }
+            
+            // Animation de recul
+            canvas.style.transform = 'scale(0.98)';
+            setTimeout(() => {
+                canvas.style.transform = 'scale(1)';
+            }, 50);
+            
+            // Augmenter temporairement les tremblements aprï¿½s le tir
+            // Annuler tout timeout prï¿½cï¿½dent pour ï¿½viter les tremblements persistants
+            if (window.trembleTimeout) {
+                clearTimeout(window.trembleTimeout);
+            }
+            const baseTrembleIntensity = 3; // Valeur de base
+            trembleIntensity = 8;
+            window.trembleTimeout = setTimeout(() => {
+                trembleIntensity = baseTrembleIntensity;
+            }, 200);
+        }
+
+        // Recharger
+        function reload() {
+            ammo = maxAmmo;
+            document.getElementById('ammoValue').textContent = ammo;
+        }
+
+        // GÃ©rer le joystick
+        joystick.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            joystickActive = true;
+            const rect = joystick.getBoundingClientRect();
+            joystickStartX = rect.left + rect.width / 2;
+            joystickStartY = rect.top + rect.height / 2;
+        });
+
+        document.addEventListener('touchmove', (e) => {
+            if (joystickActive && e.touches.length > 0) {
+                e.preventDefault();
+                const touch = e.touches[0];
+                const dx = touch.clientX - joystickStartX;
+                const dy = touch.clientY - joystickStartY;
+                
+                const distance = Math.sqrt(dx * dx + dy * dy);
+                const maxDistance = 45;
+                
+                if (distance > maxDistance) {
+                    const angle = Math.atan2(dy, dx);
+                    joystickStick.style.transform = `translate(${Math.cos(angle) * maxDistance}px, ${Math.sin(angle) * maxDistance}px)`;
+                } else {
+                    joystickStick.style.transform = `translate(${dx}px, ${dy}px)`;
+                }
+
+                // DÃ©placer la camÃ©ra
+                cameraX += dx * 0.2;
+                cameraY += dy * 0.2;
+            }
+        });
+
+        document.addEventListener('touchend', (e) => {
+            if (joystickActive) {
+                joystickActive = false;
+                joystickStick.style.transform = 'translate(0, 0)';
+            }
+        });
+
+        // Bouton de tir
+        document.getElementById('fireButton').addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            shoot();
+        });
+
+        // Bouton de rechargement
+        document.getElementById('reloadButton').addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            reload();
+        });
+        
+        // Bouton de visÃ©e
+        const aimButton = document.getElementById('aimButton');
+        aimButton.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            toggleAimMode();
+        });
+        
+        // Fonction pour basculer entre les modes de visÃ©e
+        function toggleAimMode() {
+            if (aimMode === 'normal') {
+                aimMode = 'aimed';
+                aimButton.classList.add('active');
+                aimButton.textContent = 'VISÃ‰E ON';
+            } else {
+                aimMode = 'normal';
+                aimButton.classList.remove('active');
+                aimButton.textContent = 'VISER';
+            }
+        }
+
+        // Boucle de jeu
+        function gameLoop() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // IncrÃ©menter les temps pour les animations
+            breathTime += breathSpeed;
+            trembleTime += trembleSpeed;
+            
+            // Calculer le mouvement de respiration (lent et ample)
+            // RÃ©duire l'instabilitÃ© en mode visÃ©e
+            const currentBreathIntensity = aimMode === 'aimed' ? breathIntensity * 0.3 : breathIntensity;
+            const currentTrembleIntensity = aimMode === 'aimed' ? trembleIntensity * 0.2 : trembleIntensity;
+            
+            breathOffsetX = Math.sin(breathTime) * currentBreathIntensity;
+            breathOffsetY = Math.cos(breathTime * 1.2) * currentBreathIntensity * 0.8;
+            
+            // Calculer les micro-tremblements (rapides et alÃ©atoires)
+            trembleOffsetX = (Math.sin(trembleTime * 3.7) + Math.cos(trembleTime * 2.3)) * currentTrembleIntensity;
+            trembleOffsetY = (Math.sin(trembleTime * 4.1) + Math.cos(trembleTime * 3.1)) * currentTrembleIntensity;
+            
+            // Dessiner les Ã©lÃ©ments
+            drawTarget();
+            drawBulletHoles();
+            drawGun();
+            
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Redimensionner le canvas
+        window.addEventListener('resize', () => {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            sightX = canvas.width / 2;
+            sightY = canvas.height / 2;
+        });
+
+        // DÃ©marrer le jeu
+        gameLoop();
+        }
+    </script>
+</body>
+</html>
+
